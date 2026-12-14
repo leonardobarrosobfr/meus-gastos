@@ -26,6 +26,7 @@ button{cursor:pointer}
 .wrap{max-width:520px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px 150px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:0 4px}
 .top h1{margin:0;font-size:19px;font-weight:700}
+.nav:disabled{opacity:.25;cursor:default}
 .nav{width:44px;height:44px;border:1.5px solid var(--ink);border-radius:22px;background:#fff;font-size:20px;padding:0}
 .hero{background:var(--ink);color:#fff;border-radius:22px;padding:18px;margin-top:12px}
 .hero .l{font-size:14px;color:#d4d4d4}
@@ -250,6 +251,7 @@ const view=k=>S.months[k]||derive(k);
 const ensure=k=>S.months[k]||(S.months[k]=derive(k));
 const hasData=M=>M.items.length>0;
 const _d=new Date(),hoje=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0');
+const firstKey=()=>{const ks=Object.keys(S.months).filter(k=>hasData(S.months[k])).sort();return ks.length&&ks[0]<hoje?ks[0]:hoje};
 const later=()=>Object.keys(S.months).filter(k=>k>S.cur);
 const calc=M=>{
   const rec=M.items.filter(i=>i.r).reduce((a,i)=>a+i.v,0);
@@ -265,6 +267,7 @@ const rowHTML=i=>`<li class="row${i.r?' rec':''}${i.p?' paid':''}" data-id="${i.
 function render(){
   const M=view(S.cur),c=calc(M);
   $('month').textContent=mk(S.cur);
+  $('prev').disabled=S.cur<=firstKey();
   $('sobra').textContent=brl.format(c.sobra);
   $('subtxt').textContent=c.sobra>=0?`Depois de pagar ${brl.format(c.tot)} em contas.`:`Faltam ${brl.format(-c.sobra)} para fechar o mês.`;
   const base=Math.max(c.renda,c.tot,1),pc=v=>Math.round(Math.max(v,0)/base*100);
@@ -283,7 +286,7 @@ function render(){
   save();
 }
 
-$('prev').onclick=()=>{S.cur=shift(S.cur,-1);render()};
+$('prev').onclick=()=>{if(S.cur>firstKey()){S.cur=shift(S.cur,-1);render()}};
 $('next').onclick=()=>{S.cur=shift(S.cur,1);render()};
 $('hist').onclick=e=>{const b=e.target.closest('[data-k]');if(b){S.cur=b.dataset.k;render();scrollTo({top:0})}};
 
