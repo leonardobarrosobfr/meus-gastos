@@ -56,10 +56,16 @@ li.row.rec{background:var(--rec)}
 .open{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;text-align:left;padding:8px 14px 8px 0;min-height:48px}
 .nm{font-weight:500}
 .par{display:block;font-size:12px;font-weight:400;color:#2e5a45}
+.welcome{position:fixed;inset:0;background:#fff;z-index:10;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 20px max(24px,env(safe-area-inset-bottom))}
+.welcome[hidden]{display:none}
+.wbox{width:100%;max-width:400px;display:flex;flex-direction:column;gap:10px}
+.wlogo{width:64px;height:64px;border-radius:18px;background:var(--ink) url(icon-192.png) center/cover;margin-bottom:6px}
+.wbox h2{margin:0;font-size:30px;line-height:1.1}
+.wsub{margin:0 0 8px;color:var(--soft)}
+.skip{height:48px;border:0;background:none;font-weight:700;text-decoration:underline;text-underline-offset:4px;margin-top:4px}
 .acct{margin:0 4px}
-.acct form{display:flex;flex-direction:column;gap:8px}
 .acct .save{width:100%;height:50px;border:0;border-radius:14px;flex:none}
-.acct .err{color:#b3261e;font-size:13px;margin:0}
+.err{color:#b3261e;font-size:13px;margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:flex;align-items:center;background:var(--card);border-radius:22px;min-height:44px}
 .chip.on{background:var(--ink);color:#fff}
@@ -149,12 +155,7 @@ li.row.rec{background:var(--rec)}
   <div class="hd"><h2 class="sg">Conta e sincronização</h2></div>
   <div class="acct">
     <p class="hint" id="acStatus" style="margin:0 0 8px"></p>
-    <form id="loginF">
-      <label class="field"><span>E-mail</span><input id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" required></label>
-      <label class="field"><span>Senha</span><input id="lgPass" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="save" id="lgBtn">Entrar</button>
-      <p class="err" id="lgErr" role="alert"></p>
-    </form>
+    <button type="button" class="save" id="openLogin" style="flex:none!important;width:100%;height:50px;border:0;border-radius:14px">Realizar login</button>
     <div id="outBox" hidden><button type="button" class="cancel" id="logout" style="width:100%;height:48px;border:0;border-radius:14px;font-weight:700">Sair da conta</button></div>
   </div>
   <div class="hd"><h2 class="sg">Backup</h2></div>
@@ -171,6 +172,20 @@ li.row.rec{background:var(--rec)}
   <span><small>Total a pagar</small><strong class="sg" id="total"></strong></span>
   <button class="add" id="add">+ Lançar gasto</button>
 </div></div>
+
+<div class="welcome" id="welcome" role="dialog" aria-modal="true" aria-labelledby="wTitle" hidden>
+  <form id="loginF" class="wbox">
+    <div class="wlogo" aria-hidden="true"></div>
+    <h2 class="sg" id="wTitle">Meus gastos</h2>
+    <p class="wsub">Entre para ter os mesmos dados no celular e no computador, guardados na sua conta.</p>
+    <label class="field"><span>E-mail</span><input id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" required></label>
+    <label class="field"><span>Senha</span><input id="lgPass" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="save" id="lgBtn" style="flex:none!important;height:52px;border:0;border-radius:14px;font-size:16px">Entrar</button>
+    <p class="err" id="lgErr" role="alert"></p>
+    <button type="button" class="skip" id="skip">Seguir sem login</button>
+    <p class="hint" id="skipHint" style="text-align:center;margin:0">Sem login, os dados ficam só neste aparelho.</p>
+  </form>
+</div>
 
 <div class="scrim" id="scrim">
   <form class="sheet" id="shRenda">
@@ -458,8 +473,8 @@ async function loadFB(){
 function renderAccount(msg){
   if(msg!==undefined)note=msg;
   const hh=lastSync?lastSync.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
-  $('acStatus').textContent=user?(`Sincronizado como ${user.email}`+(hh?` · última vez às ${hh}`:'')+(note?` · ${note}`:'')):(note||'Entre para sincronizar celular e computador. Sem login, os dados ficam só neste aparelho.');
-  $('loginF').hidden=!!user;$('outBox').hidden=!user;
+  $('acStatus').textContent=user?(`Sincronizado como ${user.email}`+(hh?` · última vez às ${hh}`:'')+(note?` · ${note}`:'')):(note||'Sem login: os dados ficam só neste aparelho. Entre para sincronizar celular e computador.');
+  $('openLogin').hidden=!!user;$('outBox').hidden=!user;
 }
 const pubData=()=>JSON.stringify({months:S.months,cfg:S.cfg,hide:S.hide||[]});
 async function pushNow(){
@@ -489,11 +504,17 @@ function attach(u){
     lastSync=new Date();renderAccount('');
   },()=>renderAccount('sem conexão com a conta'));
 }
+const showWelcome=first=>{$('lgErr').textContent='';$('skip').textContent=first?'Seguir sem login':'Voltar';$('skipHint').hidden=!first;$('welcome').hidden=false;setTimeout(()=>$('lgEmail').focus(),50)};
+const hideWelcome=()=>{$('welcome').hidden=true};
+$('skip').onclick=()=>{meta.seen=true;saveMeta();hideWelcome()};
+$('openLogin').onclick=()=>showWelcome(false);
+if(!meta.seen&&!meta.uid)showWelcome(true);
 let listening=false;
 async function startSync(){
   if(listening)return;
   try{const f=await loadFB();listening=true;
-    f.Au.onAuthStateChanged(f.auth,u=>{user=u;if(unsub){unsub();unsub=null}if(u)attach(u);else renderAccount('')})}
+    f.Au.onAuthStateChanged(f.auth,u=>{user=u;if(unsub){unsub();unsub=null}
+      if(u){meta.seen=true;saveMeta();hideWelcome();attach(u)}else renderAccount('')})}
   catch(e){fb=null;renderAccount('')}
 }
 const authErr=e=>{const c=(e&&e.code)||'';
