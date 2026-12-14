@@ -155,9 +155,9 @@ li.row.rec{background:var(--rec)}
     <div class="fields">
       <label class="field"><span>Salário</span><input id="iSal" inputmode="decimal" autocomplete="off"></label>
       <label class="field"><span>NF extra</span><input id="iNf" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
-      <label class="field"><span>Complet (ajuda de custo)</span><input id="iComp" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label class="field"><span>Complemento</span><input id="iComp" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
     </div>
-    <label class="chkrow"><input type="checkbox" id="iPad"><span>Usar este valor de Complet como padrão nos próximos meses</span></label>
+    <label class="chkrow"><input type="checkbox" id="iPad"><span>Usar este valor de Complemento como padrão nos próximos meses</span></label>
     <div class="sum">
       <div><small>Renda total</small><strong class="sg" id="sRenda"></strong></div>
       <div><small>Sobra do mês</small><strong class="sg" id="sSobra"></strong></div>
@@ -257,7 +257,7 @@ function render(){
   $('bar').innerHTML=`<i style="width:${(c.rec/base*100).toFixed(2)}%;background:var(--rec)"></i><i style="width:${(c.vr/base*100).toFixed(2)}%;background:#fff"></i>`;
   $('leg').innerHTML=`<span><b style="background:var(--rec)"></b>Recorrente ${pr}%</span><span><b style="background:#fff"></b>Variável ${pv}%</span>`+(c.sobra>0?`<span><b style="background:#3a3a3a;box-shadow:inset 0 0 0 1px #777"></b>Sobra ${ps}%</span>`:`<span><b style="background:var(--red)"></b>Passou da renda</span>`);
   $('renda').textContent=brl.format(c.renda);
-  $('rdet').innerHTML=`Salário ${brl.format(M.renda.sal).replace(',00','')}<br>${M.renda.comp?'Complet '+brl.format(M.renda.comp).replace(',00','')+' · ':''}<u>editar</u>`;
+  $('rdet').innerHTML=`Salário ${brl.format(M.renda.sal).replace(',00','')}<br>${M.renda.comp?'Complemento '+brl.format(M.renda.comp).replace(',00','')+' · ':''}<u>editar</u>`;
   $('total').textContent=brl.format(c.tot);
   $('lst').innerHTML=M.items.length?[...M.items].sort((x,y)=>(y.r-x.r)||(y.v-x.v)).map(rowHTML).join(''):'<li class="hint" style="padding:12px 4px">Nenhuma despesa neste mês. Toque em "+ Lançar gasto".</li>';
   const ks=[shift(hoje,-1),hoje,shift(hoje,1)].filter(k=>k===hoje||hasData(view(k)));
@@ -283,7 +283,7 @@ const draft=()=>({sal:num($('iSal').value),comp:num($('iComp').value),nf:num($('
 function previewRenda(){
   const M=view(S.cur),d=draft(),tot=calc(M).tot,r=d.sal+d.comp+d.nf,sc=d.sal+d.nf-tot;
   $('sRenda').textContent=brl.format(r);$('sSobra').textContent=brl.format(r-tot-(M.inv||0));
-  $('sDica').textContent=sc>=0?`Só com o salário${d.nf?' e a NF':''} já sobrariam ${brl.format(sc)}.`:d.comp>0?`Sem o Complet faltariam ${brl.format(-sc)} para fechar o mês.`:`Faltam ${brl.format(-sc)} para fechar o mês.`;
+  $('sDica').textContent=sc>=0?`Só com o salário${d.nf?' e a NF':''} já sobrariam ${brl.format(sc)}.`:d.comp>0?`Sem o complemento faltariam ${brl.format(-sc)} para fechar o mês.`:`Faltam ${brl.format(-sc)} para fechar o mês.`;
 }
 $('rend').onclick=()=>{const M=view(S.cur);$('rTitle').textContent='Renda de '+MESES[+S.cur.slice(5)-1].toLowerCase();
   $('iSal').value=fmtIn(M.renda.sal);$('iComp').value=fmtIn(M.renda.comp);$('iNf').value=fmtIn(M.renda.nf);$('iPad').checked=(S.cfg.comp||0)===M.renda.comp&&M.renda.comp>0;previewRenda();show('shRenda');setTimeout(()=>$('iSal').focus(),50)};
