@@ -54,6 +54,9 @@ li.row.rec{background:var(--rec)}
 .paid .chk i{background:#1f9d63;border-color:#1f9d63}
 .open{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;text-align:left;padding:8px 14px 8px 0;min-height:48px}
 .nm{font-weight:500}
+.par{display:block;font-size:12px;font-weight:400;color:#2e5a45}
+.chkrow{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px}
+.chkrow input{width:22px;height:22px;flex:none}
 .paid .nm{color:#5b5b5b;text-decoration:line-through}
 .val{font-weight:700;white-space:nowrap}
 .zero{font-weight:500;color:var(--soft)}
@@ -151,9 +154,10 @@ li.row.rec{background:var(--rec)}
     <p>Mude um valor e veja a sobra na hora.</p>
     <div class="fields">
       <label class="field"><span>Salário</span><input id="iSal" inputmode="decimal" autocomplete="off"></label>
-      <label class="field mint"><span>Complet · começa em R$ 500 todo mês</span><input id="iComp" inputmode="decimal" autocomplete="off"></label>
       <label class="field"><span>NF extra</span><input id="iNf" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label class="field"><span>Complet (ajuda de custo)</span><input id="iComp" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
     </div>
+    <label class="chkrow"><input type="checkbox" id="iPad"><span>Usar este valor de Complet como padrão nos próximos meses</span></label>
     <div class="sum">
       <div><small>Renda total</small><strong class="sg" id="sRenda"></strong></div>
       <div><small>Sobra do mês</small><strong class="sg" id="sSobra"></strong></div>
@@ -179,6 +183,7 @@ li.row.rec{background:var(--rec)}
       <button type="button" data-t="nao">Não</button>
     </div>
     <div class="hint" id="tipoHint"></div>
+    <label class="field" id="totW" style="display:none;margin-top:8px"><span>Quantos meses? (parcelas)</span><input id="eTot" inputmode="numeric" placeholder="sem fim" autocomplete="off"></label>
     <div class="acts">
       <button type="button" class="del" id="eDel">Excluir</button>
       <button type="button" class="cancel" id="eCancel">Cancelar</button>
@@ -201,26 +206,34 @@ const fmtIn=n=>n?n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFracti
 let uid=Date.now();const nid=()=>'g'+(uid++).toString(36);
 
 const hojeKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
-const seed=()=>({cur:hojeKey(),months:{[hojeKey()]:{renda:{sal:0,comp:500,nf:0},inv:0,items:[]}}});
+const seed=()=>({cur:hojeKey(),months:{[hojeKey()]:{renda:{sal:0,comp:0,nf:0},inv:0,items:[]}}});
 
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.months)S=seed();
-for(const k of Object.keys(S.months)){const M=S.months[k];if(k!==S.cur&&!M.items.length&&!M.renda.sal&&!M.renda.nf)delete S.months[k]}
-for(const M of Object.values(S.months))for(const i of M.items){if(i.r===undefined){i.r=i.t==='fix';delete i.t}if(!i.s)i.s=i.id}
+const fix=()=>{
+  if(!S.cfg)S.cfg={comp:0};
+  for(const k of Object.keys(S.months).sort()){const M=S.months[k];
+    if(k!==S.cur&&!M.items.length&&!M.renda.sal&&!M.renda.nf){delete S.months[k];continue}
+    for(const i of M.items){if(i.r===undefined){i.r=i.t==='fix';delete i.t}if(!i.s)i.s=i.id;if(i.r&&!i.start)i.start=k;if(i.tot===undefined)i.tot=null}}
+};
+fix();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 const mk=k=>{const [y,m]=k.split('-').map(Number);return MESES[m-1]+' '+y};
 const shift=(k,d)=>{let [y,m]=k.split('-').map(Number);m+=d;while(m>12){m-=12;y++}while(m<1){m+=12;y--}return y+'-'+String(m).padStart(2,'0')};
+const mdiff=(a,b)=>{const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+m2-m1};
+const idx=(k,start)=>mdiff(start,k)+1;
+const live=(i,k)=>i.r&&idx(k,i.start)>=1&&(!i.tot||idx(k,i.start)<=i.tot);
 const derive=k=>{
   const keys=Object.keys(S.months).filter(x=>x<k).sort();const base=S.months[keys[keys.length-1]];
   if(!base)return {renda:{sal:0,comp:0,nf:0},inv:0,items:[]};
-  return {renda:{sal:base.renda.sal,comp:500,nf:0},inv:0,
-    items:base.items.filter(i=>i.r).map(i=>({id:k+':'+i.s,s:i.s,n:i.n,v:i.v,r:true,p:false}))};
+  return {renda:{sal:base.renda.sal,comp:(S.cfg&&S.cfg.comp)||0,nf:0},inv:0,
+    items:base.items.filter(i=>live(i,k)).map(i=>({id:k+':'+i.s,s:i.s,n:i.n,v:i.v,r:true,tot:i.tot,start:i.start,p:false}))};
 };
 const view=k=>S.months[k]||derive(k);
 const ensure=k=>S.months[k]||(S.months[k]=derive(k));
-const hasData=M=>M.items.length>0||M.renda.sal>0||M.renda.nf>0;
+const hasData=M=>M.items.length>0;
 const _d=new Date(),hoje=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0');
 const later=()=>Object.keys(S.months).filter(k=>k>S.cur);
 const calc=M=>{
@@ -232,7 +245,7 @@ const calc=M=>{
 
 const rowHTML=i=>`<li class="row${i.r?' rec':''}${i.p?' paid':''}" data-id="${i.id}">
   <button class="chk" data-a="pay" aria-label="${i.p?'Desmarcar':'Marcar'} ${esc(i.n)} como paga"><i>${i.p?'✓':''}</i></button>
-  <button class="open" data-a="edit"><span class="nm">${esc(i.n)}</span><span class="val sg${i.v?'':' zero'}">${i.v?brl.format(i.v):'a lançar'}</span></button></li>`;
+  <button class="open" data-a="edit"><span class="nm">${esc(i.n)}${i.r&&i.tot?`<small class="par">parcela ${Math.min(idx(S.cur,i.start),i.tot)}/${i.tot}</small>`:''}</span><span class="val sg${i.v?'':' zero'}">${i.v?brl.format(i.v):'a lançar'}</span></button></li>`;
 
 function render(){
   const M=view(S.cur),c=calc(M);
@@ -244,10 +257,10 @@ function render(){
   $('bar').innerHTML=`<i style="width:${(c.rec/base*100).toFixed(2)}%;background:var(--rec)"></i><i style="width:${(c.vr/base*100).toFixed(2)}%;background:#fff"></i>`;
   $('leg').innerHTML=`<span><b style="background:var(--rec)"></b>Recorrente ${pr}%</span><span><b style="background:#fff"></b>Variável ${pv}%</span>`+(c.sobra>0?`<span><b style="background:#3a3a3a;box-shadow:inset 0 0 0 1px #777"></b>Sobra ${ps}%</span>`:`<span><b style="background:var(--red)"></b>Passou da renda</span>`);
   $('renda').textContent=brl.format(c.renda);
-  $('rdet').innerHTML=`Salário ${brl.format(M.renda.sal).replace(',00','')}<br>Complet ${brl.format(M.renda.comp).replace(',00','')} · <u>editar</u>`;
+  $('rdet').innerHTML=`Salário ${brl.format(M.renda.sal).replace(',00','')}<br>${M.renda.comp?'Complet '+brl.format(M.renda.comp).replace(',00','')+' · ':''}<u>editar</u>`;
   $('total').textContent=brl.format(c.tot);
   $('lst').innerHTML=M.items.length?[...M.items].sort((x,y)=>(y.r-x.r)||(y.v-x.v)).map(rowHTML).join(''):'<li class="hint" style="padding:12px 4px">Nenhuma despesa neste mês. Toque em "+ Lançar gasto".</li>';
-  const ks=[shift(hoje,-1),hoje,shift(hoje,1)].filter(k=>k!==shift(hoje,-1)||(S.months[k]&&hasData(S.months[k])));
+  const ks=[shift(hoje,-1),hoje,shift(hoje,1)].filter(k=>k===hoje||hasData(view(k)));
   $('hist').innerHTML=ks.map(k=>{const m=view(k),t=calc(m).tot,pg=m.items.filter(i=>i.p).reduce((a,i)=>a+i.v,0),pp=t>0?Math.round(pg/t*100):0;
     const val=k===hoje?brl.format(t):k>hoje?brl.format(t):brl.format(pg);
     const sm=k>hoje?'a pagar':k===hoje?pp+'% pago':pp+'% de '+brl.format(t);
@@ -270,23 +283,26 @@ const draft=()=>({sal:num($('iSal').value),comp:num($('iComp').value),nf:num($('
 function previewRenda(){
   const M=view(S.cur),d=draft(),tot=calc(M).tot,r=d.sal+d.comp+d.nf,sc=d.sal+d.nf-tot;
   $('sRenda').textContent=brl.format(r);$('sSobra').textContent=brl.format(r-tot-(M.inv||0));
-  $('sDica').textContent=sc>=0?`Só com o salário${d.nf?' e a NF':''} já sobrariam ${brl.format(sc)}.`:`Sem o Complet faltariam ${brl.format(-sc)} para fechar o mês.`;
+  $('sDica').textContent=sc>=0?`Só com o salário${d.nf?' e a NF':''} já sobrariam ${brl.format(sc)}.`:d.comp>0?`Sem o Complet faltariam ${brl.format(-sc)} para fechar o mês.`:`Faltam ${brl.format(-sc)} para fechar o mês.`;
 }
 $('rend').onclick=()=>{const M=view(S.cur);$('rTitle').textContent='Renda de '+MESES[+S.cur.slice(5)-1].toLowerCase();
-  $('iSal').value=fmtIn(M.renda.sal);$('iComp').value=fmtIn(M.renda.comp);$('iNf').value=fmtIn(M.renda.nf);previewRenda();show('shRenda');setTimeout(()=>$('iSal').focus(),50)};
+  $('iSal').value=fmtIn(M.renda.sal);$('iComp').value=fmtIn(M.renda.comp);$('iNf').value=fmtIn(M.renda.nf);$('iPad').checked=(S.cfg.comp||0)===M.renda.comp&&M.renda.comp>0;previewRenda();show('shRenda');setTimeout(()=>$('iSal').focus(),50)};
 for(const id of ['iSal','iComp','iNf'])$(id).addEventListener('input',previewRenda);
 $('rCancel').onclick=close;
-$('shRenda').onsubmit=e=>{e.preventDefault();const d=draft(),M=ensure(S.cur),salMudou=d.sal!==M.renda.sal;
+$('shRenda').onsubmit=e=>{e.preventDefault();const d=draft(),M=ensure(S.cur),salMudou=d.sal!==M.renda.sal,prevComp=M.renda.comp;
   Object.assign(M.renda,d);
+  if($('iPad').checked){S.cfg.comp=d.comp;for(const k of later())S.months[k].renda.comp=d.comp}
+  else if(S.cfg.comp&&S.cfg.comp===prevComp)S.cfg.comp=0;
   if(salMudou)for(const k of later())S.months[k].renda.sal=d.sal;
   close();render()};
 
 /* despesas */
 let editing=null,tipo='nao',last=null;
 const setTipo=t=>{tipo=t;for(const b of $('eTipo').children)b.classList.toggle('on',b.dataset.t===t);
-  $('tipoHint').textContent=t==='sim'?'Fica neste mês e nos próximos, até ser excluída.':'Vale só para '+mk(S.cur)+'.'};
+  $('totW').style.display=t==='sim'?'':'none';
+  $('tipoHint').textContent=t==='sim'?'Fica neste mês e nos próximos. Em "Quantos meses?" informe o total de parcelas, ou deixe em branco se não tiver fim (ex.: internet).':'Vale só para '+mk(S.cur)+'.'};
 const openGasto=item=>{editing=item||null;$('gTitle').textContent=item?'Editar gasto':'Novo gasto';
-  $('eNome').value=item?item.n:'';$('eVal').value=item?fmtIn(item.v):'';setTipo(item&&item.r?'sim':'nao');
+  $('eNome').value=item?item.n:'';$('eTot').value=item&&item.tot?item.tot:'';$('eVal').value=item?fmtIn(item.v):'';setTipo(item&&item.r?'sim':'nao');
   $('eDel').style.display=item?'':'none';show('shGasto');setTimeout(()=>(item?$('eVal'):$('eNome')).focus(),50)};
 $('lst').addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
@@ -296,16 +312,16 @@ $('lst').addEventListener('click',e=>{
 $('add').onclick=()=>openGasto();
 $('eTipo').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTipo(b.dataset.t)};
 $('eCancel').onclick=close;
+const syncLater=it=>{for(const k of later()){const L=S.months[k].items,ix=L.findIndex(x=>x.s===it.s),want=it.r&&live(it,k);
+  if(want){if(ix<0)L.push({id:nid(),s:it.s,n:it.n,v:it.v,r:true,tot:it.tot,start:it.start,p:false});else if(!L[ix].p)Object.assign(L[ix],{n:it.n,v:it.v,r:true,tot:it.tot,start:it.start})}
+  else if(ix>=0)L.splice(ix,1)}};
 $('shGasto').onsubmit=e=>{e.preventDefault();
   const n=$('eNome').value.trim();if(!n)return;const v=num($('eVal').value),M=ensure(S.cur),r=tipo==='sim';
-  if(editing){const wasR=editing.r;Object.assign(editing,{n,v,r});
-    for(const k of later()){const L=S.months[k].items,ix=L.findIndex(i=>i.s===editing.s);
-      if(r){if(ix<0)L.push({id:nid(),s:editing.s,n,v,r:true,p:false});else if(!L[ix].p)Object.assign(L[ix],{n,v,r:true})}
-      else if(wasR&&ix>=0)L.splice(ix,1)}}
-  else{const ex=M.items.find(i=>i.n.toLowerCase()===n.toLowerCase()&&i.r===r);
-    if(ex&&!r){ex.v=Math.round((ex.v+v)*100)/100;toast(`Somado a ${ex.n}: ${brl.format(ex.v)}`)}
-    else{const id=nid();M.items.push({id,s:id,n,v,r,p:false});
-      if(r)for(const k of later())S.months[k].items.push({id:nid(),s:id,n,v,r:true,p:false})}}
+  const tot=r?(parseInt($('eTot').value,10)||null):null;
+  if(editing){const wasR=editing.r;Object.assign(editing,{n,v,r,tot});if(r&&(!wasR||!editing.start))editing.start=S.cur;syncLater(editing)}
+  else{const ex=M.items.find(i=>i.n.toLowerCase()===n.toLowerCase()&&i.r===r&&!r);
+    if(ex){ex.v=Math.round((ex.v+v)*100)/100;toast(`Somado a ${ex.n}: ${brl.format(ex.v)}`)}
+    else{const id=nid(),it={id,s:id,n,v,r,tot,start:S.cur,p:false};M.items.push(it);syncLater(it)}}
   close();render()};
 $('eDel').onclick=()=>{const M=ensure(S.cur),ix=M.items.indexOf(editing);if(ix<0)return;
   const rm=[{k:S.cur,ix,it:editing}];M.items.splice(ix,1);
@@ -323,7 +339,7 @@ $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   try{const j=JSON.parse(await f.text()),d=j.data||j;
     if(!d||typeof d.months!=='object'||!Object.values(d.months).every(m=>m&&m.renda&&Array.isArray(m.items)))throw 0;
     if(!confirm('Substituir os dados atuais pelos do arquivo?'))return;
-    S=d;if(!S.cur||!S.months[S.cur])S.cur=hojeKey();render();toast('Dados importados')}
+    S=d;if(!S.cur||!S.months[S.cur])S.cur=hojeKey();fix();render();toast('Dados importados')}
   catch(err){toast('Arquivo inválido')}};
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
