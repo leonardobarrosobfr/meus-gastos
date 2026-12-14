@@ -55,6 +55,14 @@ li.row.rec{background:var(--rec)}
 .open{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;text-align:left;padding:8px 14px 8px 0;min-height:48px}
 .nm{font-weight:500}
 .par{display:block;font-size:12px;font-weight:400;color:#2e5a45}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:center;background:var(--card);border-radius:22px;min-height:44px}
+.chip.on{background:var(--ink);color:#fff}
+.chip .pick{border:0;background:none;padding:0 6px 0 16px;min-height:44px;font-weight:500;display:flex;align-items:center;gap:6px}
+.chip .pick small{font-size:12px;opacity:.7;font-weight:400}
+.chip .hide{border:0;background:none;width:36px;min-height:44px;font-size:18px;opacity:.55;padding:0 4px 0 0}
+.addsel{width:100%;height:48px;margin-top:10px;border:0;border-radius:14px;background:var(--mint);color:var(--ink);font-weight:700}
+.addsel:disabled{opacity:.45}
 .chkrow{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px}
 .chkrow input{width:22px;height:22px;flex:none}
 .paid .nm{color:#5b5b5b;text-decoration:line-through}
@@ -174,6 +182,12 @@ li.row.rec{background:var(--rec)}
   <form class="sheet" id="shGasto">
     <div class="grab"></div>
     <h3 class="sg" id="gTitle">Novo gasto</h3>
+    <div id="sug" style="display:none">
+      <div class="segl">Gastos que você já usou · escolha os que valem neste mês</div>
+      <div class="chips" id="chips"></div>
+      <button type="button" class="addsel" id="addSel" disabled>Adicionar selecionados</button>
+      <div class="segl" style="margin-top:14px">Ou cadastre um novo</div>
+    </div>
     <div class="fields">
       <label class="field"><span>Nome</span><input id="eNome" autocomplete="off" required></label>
       <label class="field"><span>Valor (R$)</span><input id="eVal" inputmode="decimal" autocomplete="off" required></label>
@@ -304,7 +318,7 @@ const setTipo=t=>{tipo=t;for(const b of $('eTipo').children)b.classList.toggle('
   $('tipoHint').textContent=t==='sim'?'Fica neste mês e nos próximos. Em "Quantos meses?" informe o total de parcelas, ou deixe em branco se não tiver fim (ex.: internet).':'Vale só para '+mk(S.cur)+'.'};
 const openGasto=item=>{editing=item||null;$('gTitle').textContent=item?'Editar gasto':'Novo gasto';
   $('eNome').value=item?item.n:'';$('eTot').value=item&&item.tot?item.tot:'';$('eVal').value=item?fmtIn(item.v):'';setTipo(item&&item.r?'sim':'nao');
-  $('eDel').style.display=item?'':'none';show('shGasto');setTimeout(()=>(item?$('eVal'):$('eNome')).focus(),50)};
+  $('eDel').style.display=item?'':'none';picked.clear();drawChips();show('shGasto');setTimeout(()=>(item?$('eVal'):$('eNome')).focus(),50)};
 $('lst').addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
   const M=ensure(S.cur),it=M.items.find(i=>i.id===b.closest('li').dataset.id);if(!it)return;
@@ -313,6 +327,21 @@ $('lst').addEventListener('click',e=>{
 $('add').onclick=()=>openGasto();
 $('eTipo').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTipo(b.dataset.t)};
 $('eCancel').onclick=close;
+const picked=new Set();
+const catalog=()=>{const cat=new Map();
+  for(const k of Object.keys(S.months).sort())for(const i of S.months[k].items){const key=i.n.toLowerCase(),pv=cat.get(key);cat.set(key,{n:i.n,v:i.v||(pv?pv.v:0)})}
+  const cur=new Set(view(S.cur).items.map(i=>i.n.toLowerCase())),hid=new Set(S.hide||[]);
+  return [...cat.entries()].filter(([k])=>!cur.has(k)&&!hid.has(k)).map(([k,o])=>({k,...o})).sort((a,b)=>a.n.localeCompare(b.n,'pt-BR'))};
+function drawChips(){const L=catalog();picked.forEach(k=>{if(!L.some(x=>x.k===k))picked.delete(k)});
+  $('sug').style.display=(!editing&&L.length)?'':'none';
+  $('chips').innerHTML=L.map(x=>`<div class="chip${picked.has(x.k)?' on':''}"><button type="button" class="pick" data-k="${esc(x.k)}" aria-pressed="${picked.has(x.k)}">${picked.has(x.k)?'✓ ':''}${esc(x.n)}${x.v?`<small>${brl.format(x.v).replace(',00','')}</small>`:''}</button><button type="button" class="hide" data-h="${esc(x.k)}" aria-label="Esconder ${esc(x.n)} da lista">×</button></div>`).join('');
+  $('addSel').disabled=!picked.size;$('addSel').textContent=picked.size?`Adicionar ${picked.size} selecionado${picked.size>1?'s':''}`:'Adicionar selecionados'}
+$('chips').onclick=e=>{const p=e.target.closest('[data-k]'),h=e.target.closest('[data-h]');
+  if(p){const k=p.dataset.k;picked.has(k)?picked.delete(k):picked.add(k);drawChips()}
+  else if(h){S.hide=(S.hide||[]).concat(h.dataset.h);save();drawChips()}};
+$('addSel').onclick=()=>{const L=catalog().filter(x=>picked.has(x.k)),M=ensure(S.cur);
+  for(const x of L){const id=nid();M.items.push({id,s:id,n:x.n,v:x.v,r:false,tot:null,start:S.cur,p:false})}
+  picked.clear();close();render();toast(`${L.length} gasto${L.length>1?'s':''} adicionado${L.length>1?'s':''}. Toque num gasto para ajustar o valor.`)};
 const syncLater=it=>{for(const k of later()){const L=S.months[k].items,ix=L.findIndex(x=>x.s===it.s),want=it.r&&live(it,k);
   if(want){if(ix<0)L.push({id:nid(),s:it.s,n:it.n,v:it.v,r:true,tot:it.tot,start:it.start,p:false});else if(!L[ix].p)Object.assign(L[ix],{n:it.n,v:it.v,r:true,tot:it.tot,start:it.start})}
   else if(ix>=0)L.splice(ix,1)}};
