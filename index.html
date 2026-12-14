@@ -56,6 +56,10 @@ li.row.rec{background:var(--rec)}
 .open{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;text-align:left;padding:8px 14px 8px 0;min-height:48px}
 .nm{font-weight:500}
 .par{display:block;font-size:12px;font-weight:400;color:#2e5a45}
+.acct{margin:0 4px}
+.acct form{display:flex;flex-direction:column;gap:8px}
+.acct .save{width:100%;height:50px;border:0;border-radius:14px;flex:none}
+.acct .err{color:#b3261e;font-size:13px;margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:flex;align-items:center;background:var(--card);border-radius:22px;min-height:44px}
 .chip.on{background:var(--ink);color:#fff}
@@ -142,8 +146,19 @@ li.row.rec{background:var(--rec)}
   <div class="hd"><h2 class="sg">Histórico</h2><span>por mês</span></div>
   <div class="hist" id="hist"></div>
 
+  <div class="hd"><h2 class="sg">Conta e sincronização</h2></div>
+  <div class="acct">
+    <p class="hint" id="acStatus" style="margin:0 0 8px"></p>
+    <form id="loginF">
+      <label class="field"><span>E-mail</span><input id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" required></label>
+      <label class="field"><span>Senha</span><input id="lgPass" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="save" id="lgBtn">Entrar</button>
+      <p class="err" id="lgErr" role="alert"></p>
+    </form>
+    <div id="outBox" hidden><button type="button" class="cancel" id="logout" style="width:100%;height:48px;border:0;border-radius:14px;font-weight:700">Sair da conta</button></div>
+  </div>
   <div class="hd"><h2 class="sg">Backup</h2></div>
-  <p class="hint" style="margin:0 4px 8px">Os dados ficam só neste aparelho. Exporte de vez em quando para não perder nada.</p>
+  <p class="hint" style="margin:0 4px 8px">Com a conta ligada, os dados também ficam na nuvem. Exporte de vez em quando para ter uma cópia sua.</p>
   <div class="acts" style="margin:0 4px">
     <button type="button" class="cancel" id="exp">Exportar</button>
     <button type="button" class="cancel" id="imp">Importar</button>
@@ -234,7 +249,13 @@ const fix=()=>{
     for(const i of M.items){if(i.r===undefined){i.r=i.t==='fix';delete i.t}if(!i.s)i.s=i.id;if(i.r&&!i.start)i.start=k;if(i.tot===undefined)i.tot=null}}
 };
 fix();
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const META='meusGastos.meta';
+let meta={rev:0,uid:null};try{Object.assign(meta,JSON.parse(localStorage.getItem(META))||{})}catch(e){}
+const saveMeta=()=>{try{localStorage.setItem(META,JSON.stringify(meta))}catch(e){}};
+const coreOf=()=>JSON.stringify({m:S.months,c:S.cfg,h:S.hide||[]});
+let lastCore=coreOf();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+  const c=coreOf();if(c!==lastCore){lastCore=c;meta.rev=Date.now();saveMeta();schedulePush()}};
 
 const mk=k=>{const [y,m]=k.split('-').map(Number);return MESES[m-1]+' '+y};
 const shift=(k,d)=>{let [y,m]=k.split('-').map(Number);m+=d;while(m>12){m-=12;y++}while(m<1){m+=12;y--}return y+'-'+String(m).padStart(2,'0')};
@@ -422,6 +443,73 @@ function makePDF(){
 }
 $('pdf').onclick=()=>{try{const b=new Blob([makePDF()],{type:'application/pdf'});
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='meus-gastos-'+S.cur+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('PDF de '+mk(S.cur)+' gerado')}catch(err){toast('Não foi possível gerar o PDF')}};
+
+/* conta e sincronização (Firebase) */
+const FB_CFG={apiKey:"AIzaSyAlIjtjVpCPrQKIePdzGJ1ZlT54tb49L6o",authDomain:"meus-gastos-6e3c5.firebaseapp.com",projectId:"meus-gastos-6e3c5",storageBucket:"meus-gastos-6e3c5.firebasestorage.app",messagingSenderId:"685478314447",appId:"1:685478314447:web:fdf0b3d8269cea286092ba"};
+let fb=null,user=null,unsub=null,pushT=null,lastSync=null,note='';
+async function loadFB(){
+  if(fb)return fb;
+  if(window.__fbMock){fb=window.__fbMock;return fb}
+  const base='https://www.gstatic.com/firebasejs/13.5.0/';
+  const [A,Au,F]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
+  const app=A.initializeApp(FB_CFG);
+  fb={Au,F,auth:Au.getAuth(app),db:F.getFirestore(app)};return fb;
+}
+function renderAccount(msg){
+  if(msg!==undefined)note=msg;
+  const hh=lastSync?lastSync.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+  $('acStatus').textContent=user?(`Sincronizado como ${user.email}`+(hh?` · última vez às ${hh}`:'')+(note?` · ${note}`:'')):(note||'Entre para sincronizar celular e computador. Sem login, os dados ficam só neste aparelho.');
+  $('loginF').hidden=!!user;$('outBox').hidden=!user;
+}
+const pubData=()=>JSON.stringify({months:S.months,cfg:S.cfg,hide:S.hide||[]});
+async function pushNow(){
+  if(!user||!fb)return;clearTimeout(pushT);
+  try{renderAccount('enviando…');
+    await fb.F.setDoc(fb.F.doc(fb.db,'users',user.uid),{data:pubData(),updatedAt:meta.rev||Date.now(),v:1});
+    lastSync=new Date();renderAccount('')}
+  catch(e){renderAccount('não consegui enviar agora, tento de novo com conexão')}
+}
+function schedulePush(){if(!user)return;clearTimeout(pushT);pushT=setTimeout(pushNow,800)}
+function applyRemote(r,rrev){
+  S.months=r.months||{};S.cfg=r.cfg||{comp:0};S.hide=r.hide||[];fix();
+  lastCore=coreOf();meta.rev=rrev;saveMeta();render();lastSync=new Date();renderAccount('')}
+function attach(u){
+  const f=fb,ref=f.F.doc(f.db,'users',u.uid);renderAccount('sincronizando…');
+  unsub=f.F.onSnapshot(ref,snap=>{
+    if(snap.metadata&&snap.metadata.hasPendingWrites)return;
+    let remote=null,rrev=0;
+    if(snap.exists()){const r=snap.data();rrev=r.updatedAt||0;try{remote=JSON.parse(r.data)}catch(e){}}
+    const localHas=Object.values(S.months).some(hasData),remoteHas=!!remote&&Object.values(remote.months||{}).some(hasData);
+    const mism=meta.uid!==u.uid;meta.uid=u.uid;
+    if(mism){
+      if(remoteHas&&(!localHas||confirm('Há dados neste aparelho e também na conta. Toque em OK para usar os da conta, ou em Cancelar para enviar os deste aparelho para a conta.'))){applyRemote(remote,rrev);return}
+      meta.rev=Date.now();saveMeta();if(localHas)pushNow();else renderAccount('');return}
+    if(remoteHas&&rrev>meta.rev){applyRemote(remote,rrev);return}
+    if(localHas&&(meta.rev>rrev||!remoteHas)){saveMeta();pushNow();return}
+    lastSync=new Date();renderAccount('');
+  },()=>renderAccount('sem conexão com a conta'));
+}
+let listening=false;
+async function startSync(){
+  if(listening)return;
+  try{const f=await loadFB();listening=true;
+    f.Au.onAuthStateChanged(f.auth,u=>{user=u;if(unsub){unsub();unsub=null}if(u)attach(u);else renderAccount('')})}
+  catch(e){fb=null;renderAccount('')}
+}
+const authErr=e=>{const c=(e&&e.code)||'';
+  if(/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c))return 'E-mail ou senha incorretos.';
+  if(/too-many/.test(c))return 'Muitas tentativas. Espere um pouco e tente de novo.';
+  if(/network/.test(c))return 'Sem conexão. Tente de novo quando estiver online.';
+  return 'Não foi possível entrar agora.'};
+$('loginF').onsubmit=async e=>{e.preventDefault();$('lgErr').textContent='';$('lgBtn').disabled=true;
+  try{const f=await loadFB();await startSync();await f.Au.signInWithEmailAndPassword(f.auth,$('lgEmail').value.trim(),$('lgPass').value);$('lgPass').value='';
+    if(!unsub&&!user){}}
+  catch(err){$('lgErr').textContent=fb?authErr(err):'Sem conexão. Tente de novo quando estiver online.'}
+  $('lgBtn').disabled=false};
+$('logout').onclick=async()=>{try{await fb.Au.signOut(fb.auth)}catch(e){}};
+addEventListener('online',()=>{if(!listening)startSync();else if(user)pushNow()});
+renderAccount('');
+startSync();
 
 /* backup */
 $('exp').onclick=()=>{const b=new Blob([JSON.stringify({app:'meus-gastos',v:1,data:S})],{type:'application/json'});
