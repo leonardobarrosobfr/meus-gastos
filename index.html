@@ -138,6 +138,7 @@ li.row.rec{background:var(--rec)}
   <div class="acts" style="margin:0 4px">
     <button type="button" class="cancel" id="exp">Exportar</button>
     <button type="button" class="cancel" id="imp">Importar</button>
+    <button type="button" class="cancel" id="pdf">PDF do mês</button>
     <input type="file" id="file" accept="application/json,.json" hidden>
   </div>
 </div>
@@ -330,6 +331,65 @@ $('eDel').onclick=()=>{const M=ensure(S.cur),ix=M.items.indexOf(editing);if(ix<0
 let tt;
 function toast(t,undo){$('toastTxt').textContent=t;$('undo').style.display=undo?'':'none';$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),5000)}
 $('undo').onclick=()=>{if(last){for(const x of last)S.months[x.k].items.splice(x.ix,0,x.it);last=null;render()}$('toast').classList.remove('on')};
+
+/* PDF simples, sem bibliotecas */
+function makePDF(){
+  const M=view(S.cur),c=calc(M),W=595,H=842,L=40,R=W-40;
+  const pages=[];let ops;let y;
+  const enc=t=>String(t).replace(/[^\x20-\xff]/g,'?').replace(/[\\()]/g,m=>'\\'+m);
+  const col=a=>a.join(' ');
+  const txt=(x,yy,t,sz,b,rgb)=>ops.push(`BT /${b?'F2':'F1'} ${sz} Tf ${col(rgb||[0,0,0])} rg ${x.toFixed(1)} ${yy.toFixed(1)} Td (${enc(t)}) Tj ET`);
+  const wid={'0':556,'1':556,'2':556,'3':556,'4':556,'5':556,'6':556,'7':556,'8':556,'9':556,',':278,'.':278,' ':278,'-':333,'R':722,'$':556,'%':889};
+  const w=(t,sz)=>[...String(t)].reduce((a,ch)=>a+(wid[ch]||556),0)*sz/1000;
+  const rtxt=(xr,yy,t,sz,b,rgb)=>txt(xr-w(t,sz)*(b?1.06:1),yy,t,sz,b,rgb);
+  const rect=(x,yy,wd,h,rgb)=>ops.push(`${col(rgb)} rg ${x} ${yy} ${wd} ${h} re f`);
+  const newPage=()=>{ops=[];pages.push(ops);y=H-50};
+  const head=()=>{rect(L,y-4,R-L,20,[0.04,0.04,0.04]);txt(L+8,y+2,'Despesa',10,1,[1,1,1]);txt(330,y+2,'Tipo',10,1,[1,1,1]);rtxt(R-60,y+2,'Valor',10,1,[1,1,1]);txt(R-48,y+2,'Pago',10,1,[1,1,1]);y-=24};
+  newPage();
+  txt(L,y,'Meus gastos',22,1);y-=22;
+  txt(L,y,mk(S.cur),13,0,[0.35,0.35,0.35]);y-=30;
+  const sum=[['Renda total',brl.format(c.renda)],['Total a pagar',brl.format(c.tot)],['Já pago',brl.format(M.items.filter(i=>i.p).reduce((a,i)=>a+i.v,0))],['Sobra do mês',brl.format(c.sobra)]];
+  const bw=(R-L-30)/4;
+  sum.forEach(([a,b],k)=>{const x=L+k*(bw+10);rect(x,y-30,bw,46,k===3?[0.04,0.04,0.04]:[0.95,0.95,0.95]);const fg=k===3?[1,1,1]:[0,0,0];txt(x+8,y+4,a,9,0,k===3?[0.8,0.8,0.8]:[0.4,0.4,0.4]);txt(x+8,y-18,b,12.5,1,fg)});
+  y-=52;
+  const rd=[['Salário',M.renda.sal],['NF extra',M.renda.nf],['Complemento',M.renda.comp]].filter(r=>r[1]>0).map(r=>r[0]+' '+brl.format(r[1])).join('   ·   ');
+  if(rd){txt(L,y,'Renda: '+rd,10,0,[0.3,0.3,0.3]);y-=16}
+  const bar=R-L,pr=Math.max(c.rec,0)/Math.max(c.renda,c.tot,1),pv=Math.max(c.vr,0)/Math.max(c.renda,c.tot,1);
+  rect(L,y-12,bar,10,[0.85,0.85,0.85]);rect(L,y-12,bar*pr,10,[0,1,1]);rect(L+bar*pr,y-12,bar*pv,10,[0.04,0.04,0.04]);
+  y-=26;txt(L,y,`Recorrentes ${brl.format(c.rec)} (${Math.round(pr*100)}%)   ·   Variáveis ${brl.format(c.vr)} (${Math.round(pv*100)}%)`,9.5,0,[0.3,0.3,0.3]);y-=26;
+  head();
+  const rows=[...M.items].sort((a,b)=>(b.r-a.r)||(b.v-a.v));
+  if(!rows.length){txt(L+8,y,'Nenhuma despesa neste mês.',10,0,[0.4,0.4,0.4])}
+  rows.forEach((i,k)=>{
+    if(y<70){newPage();head()}
+    if(i.r)rect(L,y-5,R-L,19,[0.86,1,1]);else if(k%2)rect(L,y-5,R-L,19,[0.96,0.96,0.96]);
+    let nm=i.n;if(i.r&&i.tot)nm+=`  (parcela ${Math.min(idx(S.cur,i.start),i.tot)}/${i.tot})`;
+    txt(L+8,y,nm.length>46?nm.slice(0,44)+'...':nm,10);
+    txt(330,y,i.r?(i.tot?'Parcelada':'Recorrente'):'Do mês',10,0,[0.3,0.3,0.3]);
+    rtxt(R-60,y,i.v?brl.format(i.v):'-',10,1);
+    txt(R-48,y,i.p?'Sim':'-',10,0,i.p?[0.05,0.5,0.3]:[0.5,0.5,0.5]);
+    y-=19;
+  });
+  y-=6;rect(L,y+14,R-L,1,[0.04,0.04,0.04]);txt(L+8,y,'Total a pagar',11,1);rtxt(R-60,y,brl.format(c.tot),11,1);
+  const d=new Date();pages.forEach((o,n)=>o.push(`BT /F1 8 Tf 0.5 0.5 0.5 rg ${L} 28 Td (${enc('Gerado em '+d.toLocaleDateString('pt-BR')+' · página '+(n+1)+' de '+pages.length)}) Tj ET`));
+  const objs=[];const add=t=>objs.push(t)-1;
+  add('<< /Type /Catalog /Pages 2 0 R >>');add('PAGES');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const kids=[];
+  pages.forEach(o=>{const body=o.join('\n');const ci=objs.length+1;kids.push(objs.length+2);
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${ci+1} 0 R >>`.replace(`${ci+1} 0 R`,`${objs.length+2} 0 R`));
+    add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`)});
+  // ajusta referências: página em índice i (base 0) => obj i+1
+  objs[1]=`<< /Type /Pages /Kids [${pages.map((_,n)=>(5+n*2)+' 0 R').join(' ')}] /Count ${pages.length} >>`;
+  let out='%PDF-1.4\n';const off=[];
+  objs.forEach((o,n)=>{off.push(out.length);out+=`${n+1} 0 obj\n${o}\nendobj\n`});
+  const xr=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
+  const u=new Uint8Array(out.length);for(let k=0;k<out.length;k++)u[k]=out.charCodeAt(k)&255;
+  return u;
+}
+$('pdf').onclick=()=>{try{const b=new Blob([makePDF()],{type:'application/pdf'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='meus-gastos-'+S.cur+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('PDF de '+mk(S.cur)+' gerado')}catch(err){toast('Não foi possível gerar o PDF')}};
 
 /* backup */
 $('exp').onclick=()=>{const b=new Blob([JSON.stringify({app:'meus-gastos',v:1,data:S})],{type:'application/json'});
